@@ -8,8 +8,6 @@ set -e
 # Configuration
 APP_NAME="Havoc"
 APP_BUNDLE="$APP_NAME.app"
-HAVOC_CLIENT_PATH="$(pwd)"
-HAVOC_EXEC="$HAVOC_CLIENT_PATH/Havoc"
 APP_INSTALL_PATH="/Applications/$APP_BUNDLE"
 
 # Colors for output
@@ -21,10 +19,67 @@ NC='\033[0m' # No Color
 echo -e "${GREEN}Creating macOS app bundle for Havoc Client${NC}"
 echo "============================================"
 
+# Function to find Havoc directory
+find_havoc_directory() {
+    # Check common locations relative to working directory
+    local havoc_dirs=(
+        "./Havoc"
+        "./havoc"
+        "../Havoc"
+        "../havoc"
+        "../../Havoc"
+        "../../havoc"
+        "${HAVOC_PATH:-}"
+    )
+    
+    for dir in "${havoc_dirs[@]}"; do
+        if [ -n "$dir" ] && [ -d "$dir" ] && [ -d "$dir/client" ]; then
+            echo "$(cd "$dir" && pwd)"
+            return 0
+        fi
+    done
+    
+    # If not found, check if we're already in Havoc directory
+    if [ -d "./client" ] && [ -f "./makefile" ] || [ -f "./Makefile" ]; then
+        echo "$(pwd)"
+        return 0
+    fi
+    
+    return 1
+}
+
+# Find Havoc directory
+echo -e "${YELLOW}Searching for Havoc directory...${NC}"
+HAVOC_DIR=$(find_havoc_directory) || {
+    echo -e "${RED}Error: Could not find Havoc directory${NC}"
+    echo -e "${YELLOW}Please ensure Havoc repository is cloned in the working directory or set HAVOC_PATH environment variable${NC}"
+    echo ""
+    echo "Expected structure:"
+    echo "  ./Havoc/          (or ../Havoc, ../../Havoc)"
+    echo "    ├── client/"
+    echo "    ├── teamserver/"
+    echo "    └── makefile"
+    echo ""
+    echo "Or run from within the Havoc directory itself."
+    exit 1
+}
+
+echo -e "${GREEN}Found Havoc directory: $HAVOC_DIR${NC}"
+
+# Determine client path and executable
+HAVOC_CLIENT_PATH="$HAVOC_DIR/client"
+HAVOC_EXEC="$HAVOC_CLIENT_PATH/Havoc"
+
+# Check if client directory exists
+if [ ! -d "$HAVOC_CLIENT_PATH" ]; then
+    echo -e "${RED}Error: Client directory not found at $HAVOC_CLIENT_PATH${NC}"
+    exit 1
+fi
+
 # Check if Havoc executable exists
 if [ ! -f "$HAVOC_EXEC" ]; then
     echo -e "${RED}Error: Havoc executable not found at $HAVOC_EXEC${NC}"
-    echo -e "${YELLOW}Please build Havoc first using 'make'${NC}"
+    echo -e "${YELLOW}Please build Havoc first by running 'make client' in the Havoc directory${NC}"
     exit 1
 fi
 
@@ -53,16 +108,29 @@ DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
 # Set up environment
 export HAVOC_CLIENT_PATH="REPLACE_HAVOC_CLIENT_PATH"
 
+# Debug logging
+echo "HAVOC_CLIENT_PATH: $HAVOC_CLIENT_PATH" >> /tmp/havoc-launch.log
+echo "Arguments: $@" >> /tmp/havoc-launch.log
+
 # Change to Havoc client directory
-cd "$HAVOC_CLIENT_PATH"
+cd "$HAVOC_CLIENT_PATH" || {
+    echo "Failed to change to directory: $HAVOC_CLIENT_PATH" >> /tmp/havoc-launch.log
+    osascript -e 'display dialog "Failed to change to Havoc client directory." buttons {"OK"} default button 1 with icon stop'
+    exit 1
+}
 
 # Check if Havoc executable exists
 if [ ! -f "$HAVOC_CLIENT_PATH/Havoc" ]; then
+    echo "Havoc executable not found at: $HAVOC_CLIENT_PATH/Havoc" >> /tmp/havoc-launch.log
     osascript -e 'display dialog "Havoc executable not found. Please ensure Havoc is built." buttons {"OK"} default button 1 with icon stop'
     exit 1
 fi
 
+# Make sure executable has proper permissions
+chmod +x "$HAVOC_CLIENT_PATH/Havoc" 2>/dev/null
+
 # Launch Havoc
+echo "Launching Havoc..." >> /tmp/havoc-launch.log
 exec "$HAVOC_CLIENT_PATH/Havoc" "$@"
 EOF
 
@@ -116,12 +184,40 @@ cat > "$TEMP_APP/Contents/Info.plist" << EOF
 </plist>
 EOF
 
+# Function to find icon
+find_havoc_icon() {
+    local icon_paths=(
+        "$HAVOC_CLIENT_PATH/data/resources/Havoc.png"
+        "$HAVOC_CLIENT_PATH/data/img/HavocImages/Full/1024.png"
+        "$HAVOC_CLIENT_PATH/data/img/HavocImages/Boarder/Havoc.png"
+        "$HAVOC_DIR/assets/Havoc.png"
+        "$HAVOC_CLIENT_PATH/data/Havoc.png"
+        "$HAVOC_CLIENT_PATH/data/havoc.png"
+        "$HAVOC_CLIENT_PATH/resources/Havoc.png"
+        "$HAVOC_CLIENT_PATH/resources/havoc.png"
+        "$HAVOC_CLIENT_PATH/assets/Havoc.png"
+        "$HAVOC_CLIENT_PATH/assets/havoc.png"
+        "$HAVOC_DIR/data/Havoc.png"
+        "$HAVOC_DIR/resources/Havoc.png"
+    )
+    
+    for icon in "${icon_paths[@]}"; do
+        if [ -f "$icon" ]; then
+            echo "$icon"
+            return 0
+        fi
+    done
+    
+    return 1
+}
+
 # Create icon if it doesn't exist
 echo -e "${YELLOW}Creating application icon...${NC}"
-ICON_PATH="$HAVOC_CLIENT_PATH/data/havoc-c2.png"
+ICON_PATH=$(find_havoc_icon) || ICON_PATH=""
 ICONSET_DIR="$TEMP_DIR/AppIcon.iconset"
 
-if [ -f "$ICON_PATH" ]; then
+if [ -n "$ICON_PATH" ] && [ -f "$ICON_PATH" ]; then
+    echo -e "${GREEN}Found icon at: $ICON_PATH${NC}"
     mkdir -p "$ICONSET_DIR"
     
     # Generate different icon sizes
@@ -141,7 +237,7 @@ if [ -f "$ICON_PATH" ]; then
     # Clean up iconset
     rm -rf "$ICONSET_DIR"
 else
-    echo -e "${YELLOW}Warning: Icon not found at $ICON_PATH. Using default icon.${NC}"
+    echo -e "${YELLOW}Warning: Icon not found. Using default icon.${NC}"
     # Create a simple default icon
     cat > "$TEMP_APP/Contents/Resources/AppIcon.icns" << 'ICON'
 ICON
@@ -164,7 +260,7 @@ echo -e "${YELLOW}Refreshing icon cache...${NC}"
 touch "$APP_INSTALL_PATH"
 killall Finder 2>/dev/null || true
 
-echo -e "${GREEN}✅ Installation complete!${NC}"
+echo -e "${GREEN} Installation complete!${NC}"
 echo -e "${GREEN}Havoc has been installed as a macOS application.${NC}"
 echo ""
 echo "You can now launch Havoc using:"

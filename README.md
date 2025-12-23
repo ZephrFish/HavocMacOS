@@ -1,6 +1,6 @@
 # Havoc Client macOS Application Bundle
 
-This directory contains scripts to create a native macOS application bundle for Havoc Client, enabling seamless integration with macOS launchers.
+Similar to the [Ghidra repo](https://github.com/zephrfish/GhidraMacOS) where I made a bundler for apps, this serves as a simple installer for [Havoc Framework](https://github.com/HavocFramework/Havoc) to have a .app on MacOS. This directory contains scripts to create a native macOS application bundle for Havoc Client, enabling seamless integration with macOS launchers.
 
 ## Prerequisites
 
@@ -10,9 +10,9 @@ This directory contains scripts to create a native macOS application bundle for 
 
 ## Installation
 
-1. Ensure Havoc Client is built:
+1. Ensure Havoc Client is built (follow instructions from Havoc framework git):
    ```bash
-   make
+   make client
    ```
 
 2. Run the installation script:
@@ -61,7 +61,7 @@ make
 ```
 
 ### Icon not displaying
-The script looks for the icon at `data/havoc-c2.png`. If missing, it will use a default icon.
+The script searches for icons in multiple locations including `data/resources/Havoc.png`. If missing, it will use a default icon.
 
 ### App won't launch
 Check that the Havoc executable has proper permissions:
@@ -74,7 +74,7 @@ chmod +x ./Havoc
 The app bundle includes:
 - **Launcher Script**: Sets up environment and executes Havoc
 - **Info.plist**: Defines app metadata and configuration
-- **Icon**: Multi-resolution icon generated from havoc-c2.png
+- **Icon**: Multi-resolution icon generated from Havoc.png
 - **Environment**: Preserves HAVOC_CLIENT_PATH for proper operation
 
 ## Notes
